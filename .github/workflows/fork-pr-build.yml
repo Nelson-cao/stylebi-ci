@@ -11,6 +11,9 @@ on:
       head_sha:
         description: the PR head this run must build
         required: true
+      base:
+        description: the PR's base branch; the head is merged into its newest commit
+        required: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.pr }}
@@ -37,20 +40,24 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: inetsoft-technology/stylebi
-          ref: refs/pull/${{ inputs.pr }}/merge
-          fetch-depth: 2
+          ref: ${{ inputs.base }}
+          fetch-depth: 0
 
-      # refs/pull/N/merge is recomputed by GitHub after a push; build only the head that was asked for
-      - name: Check the merge commit is of the requested head
+      # the PR head merged into the NEWEST base commit, as a pull_request run's merge commit is. Not
+      # refs/pull/N/merge: GitHub recomputes that only when someone looks at the PR (seen 9 hours stale)
+      - name: Merge the PR head into the base
         env:
+          PR: ${{ inputs.pr }}
           HEAD_SHA: ${{ inputs.head_sha }}
         run: |
-          parent=$(git rev-parse HEAD^2)
-          echo "merge $(git rev-parse HEAD) = base $(git rev-parse HEAD^1) + PR head $parent"
-          if [ "$parent" != "$HEAD_SHA" ]; then
-            echo "::error::refs/pull/${{ inputs.pr }}/merge is of $parent, not the requested $HEAD_SHA (GitHub has not updated it yet, or the PR moved): dispatch again"
+          git fetch -q origin "+refs/pull/$PR/head:refs/remotes/pr/$PR"
+          if [ "$(git rev-parse "refs/remotes/pr/$PR")" != "$HEAD_SHA" ]; then
+            echo "::error::PR $PR is at $(git rev-parse "refs/remotes/pr/$PR"), not the requested $HEAD_SHA: it moved, dispatch again"
             exit 1
           fi
+          git -c user.name=stylebi-ci -c user.email=stylebi-ci@localhost merge --no-ff --no-edit "$HEAD_SHA" || {
+            echo "::error::PR $PR does not merge cleanly into $(git rev-parse HEAD)"; exit 1; }
+          echo "merge $(git rev-parse HEAD) = base $(git rev-parse HEAD^1) + PR head $(git rev-parse HEAD^2)"
 
       # The merge commit of a pull_request run differs from its first parent by exactly the PR's
       # changes. Java module dependencies are not worth working out, so any file outside web/
