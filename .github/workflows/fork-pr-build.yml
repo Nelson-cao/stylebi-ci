@@ -151,8 +151,13 @@ jobs:
       # once when its own age reaches 35 minutes: the slowest healthy fork seen took 31.3 minutes,
       # and the fork timeout in core/pom.xml (38 minutes) counts from the fork's start, not the
       # step's, so a step-relative time would land on the kill.
+      # in .mvn/maven.config, not MAVEN_ARGS: ./mvnw starts Maven through the wrapper jar, which never reads MAVEN_ARGS
+      # (seen 2026-12-17: core still stopped the reactor). Only the runner's working copy changes.
       - name: Let test failures run on to the end
-        run: echo "MAVEN_ARGS=${MAVEN_ARGS:-} -Dmaven.test.failure.ignore=true" >> "$GITHUB_ENV"
+        run: |
+          [ -s .mvn/maven.config ] && [ -n "$(tail -c1 .mvn/maven.config)" ] && echo >> .mvn/maven.config
+          echo "-Dmaven.test.failure.ignore=true" >> .mvn/maven.config
+          cat .mvn/maven.config
 
       - name: Build with Maven
         env:
